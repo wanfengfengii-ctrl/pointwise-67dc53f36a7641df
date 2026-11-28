@@ -21,6 +21,7 @@ class DispatchPackage:
     design: DesignRevision
     marks: tuple[PaintMark, ...]
     confirmed_proof: ProofRecord
+    returnable: bool = False
 
 
 def encode_dispatch_package(package):
@@ -35,6 +36,7 @@ def encode_dispatch_package(package):
         'design': package.design.as_dict(),
         'marks': [asdict(mark) for mark in marks],
         'confirmed_proof': package.confirmed_proof.as_dict(),
+        'returnable': package.returnable,
     }
 
 
@@ -105,9 +107,12 @@ def _decode(body):
     require_fields(body, (
         'format', 'dispatch_id', 'piece_id', 'source_bench', 'destination_bench',
         'source_version', 'design', 'marks', 'confirmed_proof',
-    ))
+    ), ('returnable',))
     if type(body['format']) is not int or body['format'] != 1:
         raise Problem(409, 'dispatch_format', 'Unknown dispatch format.')
+    returnable = body.get('returnable', False)
+    if type(returnable) is not bool:
+        raise Problem(422, 'invalid_returnable', 'The returnable flag must be a boolean.')
     piece_id = require_id(body['piece_id'], 'piece_id')
     source = require_id(body['source_bench'], 'source_bench')
     destination = require_id(body['destination_bench'], 'destination_bench')
@@ -118,7 +123,7 @@ def _decode(body):
     design = DesignRevision(revision_id, *parse_design_submission({key: raw_design[key] for key in DESIGN_FIELDS}))
     marks = _read_marks(body['marks'], design, piece_id, source)
     proof = _read_confirmed_proof(body['confirmed_proof'], design, piece_id, source, version, marks)
-    return DispatchPackage(dispatch_id, piece_id, source, destination, version, design, marks, proof)
+    return DispatchPackage(dispatch_id, piece_id, source, destination, version, design, marks, proof, returnable)
 
 
 def decode_dispatch_package(body):

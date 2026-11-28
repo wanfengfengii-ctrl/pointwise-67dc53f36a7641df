@@ -44,13 +44,15 @@ python3 -B -m mural serve --db beta.sqlite3 --bench beta --port 8102
 | `POST /benches/{bench}/strokes` | `request_id`、`piece_id`、`version`、整数 `x` 和 `y`、`layer`、`action`。`paint` 要求 `color`，`clear` 可省略 `color` 或传 null。返回 `stroke_id`、实际 `version`、`mark_id` 和 `changed`。清理回执的 `mark_id` 为 null。 |
 | `POST /pieces/{piece_id}/proofs` | `version`，可选 `comparison_id`。返回 `proof_id`、工作版 `version`、`cells` 和 `changes`。 |
 | `GET /proofs/{proof_id}` | 复领签发时的校样，含原工作版、逐格笔号、对照号和当次差异。 |
-| `POST /dispatches` | `request_id`、`piece_id`、`proof_id`、`destination_bench`。返回 `dispatch_id` 及 `dispatch` 原件。 |
+| `POST /dispatches` | `request_id`、`piece_id`、`proof_id`、`destination_bench`。可选布尔 `returnable`，为 `true` 时登记为可退试装，省略或 `false` 为普通交运。返回 `dispatch_id` 及 `dispatch` 原件。 |
 | `GET /dispatches/{dispatch_id}` | 在甲台读取原放行回执及其原件。 |
 | `POST /benches/{bench}/installations` | `request_id`、`slot`、原封转交的 `dispatch` 对象。返回 `installation_id`、`dispatch_id`、`piece_id`、`bench`、`slot`、`source_version` 和 `initial_version`。 |
 | `GET /benches/{bench}/installations/{dispatch_id}` | 按交运号查本站实装首执。 |
+| `POST /benches/beta/returns` | `request_id`、`dispatch_id`、`installation_id`。两号须指向乙台当前实装的可退试装。成功返回 201 及 `request_id`、`return_receipt`（含 `return_id`、`dispatch_id`、`installation_id`、`piece_id`），该任次结束、片位腾空。发生过有效笔改动则拒退。 |
+| `POST /dispatch-returns` | `request_id` 与原封递送的 `return_receipt`。仅甲台，须为本片当前交运的退回原执。成功返回 201 及 `request_id`、`return_id`、`piece_id` 和恢复后的 `version`，甲台取得新工作版并恢复修补资格。 |
 
 坐标 `(0,0)` 为左上角，x 向右，y 向下，坐标上界不含宽高本身。每层每格最多一支有效笔。同色覆写也创建新笔及新工作版，清理只移去目标层，已空的目标层办理首执并保留版次。每格自顶至底选首支笔，全空格返回 `color: null`、`mark_id: null`。改格使用颜色与笔号的成对比较，含 `before`、`after`，按 y 再 x 排序。隐藏层修改在可见结果保持时无改格。校样以确定工作版签存，同片才可对照。乙台可以按甲台原号使用随片确认样。
 
-结构、坐标、层或色无效返回 422。不存在的资源返回 404。旧工作版、错台、错片、已放行、已安装、实占片位或同号异参返回 409。可识别的拒收请求保存 `rejection_id`，重投原参复领同一 409。修补、放行和实装的请求号分别按办理入口及本地库识别。JSON 对象键顺序不影响复领，数组顺序属于原件正文。成功复领导出第一次的回执和原版次。每个交运在乙台至多一次实装，换请求号也不产生第二条实装。包由交运员从甲台原件传递，乙台核对结构、身份、目的台、有效原笔及与确认样的对应关系。
+结构、坐标、层或色无效返回 422。不存在的资源返回 404。旧工作版、错台、错片、已放行、已安装、实占片位或同号异参返回 409。可识别的拒收请求保存 `rejection_id`，重投原参复领同一 409。修补、放行、实装与退回的请求号分别按办理入口及本地库识别。JSON 对象键顺序不影响复领，数组顺序属于原件正文。成功复领导出第一次的回执和原版次。每个交运在乙台至多一次实装，换请求号也不产生第二条实装。包由交运员从甲台原件传递，乙台核对结构、身份、目的台、有效原笔及与确认样的对应关系。一个画片最多成功退回一次，退后重发仍为普通放行；退回后到重新实装前，乙台读取该片返回 404，旧包换号、旧版首次落笔及用旧退回原执恢复新交运均返回 409。
 
 `mural/design` 管冻结定义，`mural/retouch` 管现场和笔执，`mural/proof` 管合成与签样，`mural/dispatch` 管放行，`mural/receiving` 管实装和拒收。回归使用实际环回请求和独立临时库，覆盖层序、非法格、过期确认样、串片、错台和占位、丢答复领、同色出处差异、原样读取和重复初始化。

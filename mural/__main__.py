@@ -10,12 +10,13 @@ from mural.design.imports import submit_design
 from mural.design.revisions import initialize_design_store, read_design_revision
 from mural.dispatch.history import initialize_dispatch_store, read_dispatch
 from mural.dispatch.release import release_piece
+from mural.dispatch.returns import accept_return, initialize_return_store
 from mural.proof.readback import get_proof
 from mural.proof.records import initialize_proof_store
 from mural.proof.signing import sign_proof
 from mural.receiving.installation_history import find_installation_by_dispatch, initialize_installation_store
 from mural.receiving.installations import install_dispatch
-from mural.receiving.returns import initialize_rejection_store
+from mural.receiving.returns import initialize_rejection_store, return_installation
 from mural.retouch.opening import initialize_sample, open_source_piece
 from mural.retouch.receipts import initialize_stroke_receipts
 from mural.retouch.strokes import apply_stroke
@@ -41,8 +42,8 @@ def prepare_database(path, bench):
             raise Problem(409, 'station_conflict', 'The database belongs to a different bench.')
         for initialize in (
             initialize_design_store, initialize_surface_store, initialize_stroke_receipts,
-            initialize_proof_store, initialize_dispatch_store, initialize_installation_store,
-            initialize_rejection_store,
+            initialize_proof_store, initialize_dispatch_store, initialize_return_store,
+            initialize_installation_store, initialize_rejection_store,
         ):
             initialize(conn)
 
@@ -72,8 +73,14 @@ def _post(conn, bench, path, body):
             return 201, sign_proof(conn, bench, require_id(piece_id, 'piece_id'), body).as_dict()
         case ('dispatches',):
             return 201, release_piece(conn, bench, body).as_dict()
+        case ('dispatch-returns',):
+            return accept_return(conn, bench, body)
         case ('benches', requested, 'installations'):
             return install_dispatch(conn, bench, require_id(requested, 'bench'), body)
+        case ('benches', requested, 'returns'):
+            if requested != bench:
+                raise Problem(409, 'wrong_bench', 'The return was sent to a different bench.')
+            return return_installation(conn, bench, body)
         case _:
             raise Problem(404, 'unknown_route', 'No such HTTP resource.')
 

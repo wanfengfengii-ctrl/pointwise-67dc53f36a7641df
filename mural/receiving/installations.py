@@ -26,7 +26,7 @@ def install_dispatch(conn, bench, requested_bench, body):
             issue_id(bench), request_id, package.dispatch_id, package.piece_id, bench, slot,
             package.source_version, surface.version,
         )
-        store_installation(conn, parameters, receipt)
+        store_installation(conn, parameters, receipt, returnable=package.returnable)
     except Problem as error:
         conn.execute('ROLLBACK TO installation_attempt')
         conn.execute('RELEASE installation_attempt')

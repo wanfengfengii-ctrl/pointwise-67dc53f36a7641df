@@ -3,7 +3,7 @@ from mural.design.palette import require_color
 from mural.design.revisions import read_design_revision, require_layer
 from mural.retouch.marks import create_mark
 from mural.retouch.receipts import StrokeReceipt, find_stroke_receipt, store_stroke_receipt
-from mural.retouch.surfaces import read_surface, write_surface_change
+from mural.retouch.surfaces import find_surface, write_surface_change
 from mural.storage import Problem, dump_json, issue_id, require_fields, require_id, require_text
 
 
@@ -22,8 +22,10 @@ def apply_stroke(conn, bench, body):
     if previous is not None:
         return previous
 
-    surface = read_surface(conn, request['piece_id'])
-    if surface.bench != bench or not surface.editable:
+    surface = find_surface(conn, request['piece_id'])
+    if surface is None:
+        raise Problem(404, 'piece_not_found', 'No working piece has that identifier at this bench.')
+    if surface.retired or surface.bench != bench or not surface.editable:
         raise Problem(409, 'piece_closed', 'This bench cannot edit the piece.')
     if request['version'] != surface.version:
         raise Problem(409, 'stale_version', 'Use the current working version.')

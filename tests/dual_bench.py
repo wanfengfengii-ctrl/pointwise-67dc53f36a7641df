@@ -237,6 +237,39 @@ def demo():
                  'On the hand-worked 2 by 2 grid yellow wins at (0,0) and the other three cells are empty.')
         print(json.dumps({'dispatch': released['dispatch_id'], 'installation': replay,
                           'confirmed': confirmed, 'received': received, 'exhibition': compared}, sort_keys=True))
+    trial_return_demo()
+
+
+def trial_return_demo():
+    """Show a trial return, its acceptance and the repaired ordinary resend."""
+    from tests.trial_return_setup import trial_edit_refusal, trial_return_cycle
+
+    with DualBench() as benches:
+        cycle = trial_return_cycle(benches)
+        receipt = cycle['return']['return_receipt']
+        scenario('T9', {'dispatch': receipt['dispatch_id'], 'installation': receipt['installation_id']},
+                 {'return_id': receipt['return_id'], 'version': cycle['restored_version'],
+                  'remount_source': cycle['remount']['source_version']},
+                 {'return_id': receipt['return_id'], 'version': cycle['restored_version'],
+                  'remount_source': cycle['remount']['source_version']},
+                 {'old_version_rejected': 409, 'spent_return_rejected': 409,
+                  'renumbered_old_package_rejected': 409},
+                 {'old_version_rejected': cycle['old_version_rejected'],
+                  'spent_return_rejected': cycle['spent_return_rejected'],
+                  'renumbered_old_package_rejected': cycle['renumbered_old_package_rejected']},
+                 ['mural/receiving/returns.py', 'mural/dispatch/returns.py', 'mural/retouch/surfaces.py'],
+                 'A trial dispatch returns before any real edit, then the repair is resent as an ordinary '
+                 'dispatch and the freed slot remounts on a new working version.')
+        print(json.dumps({'trial_return': cycle, 'ordinary_dispatch': cycle['ordinary_dispatch']},
+                         sort_keys=True))
+    with DualBench() as benches:
+        refusal = trial_edit_refusal(benches)
+        scenario('T10', {'piece': PIECE},
+                 {'error': 'return_modified'}, {'error': refusal['error']},
+                 {'status': 409}, {'status': refusal['status']},
+                 ['mural/receiving/returns.py', 'mural/retouch/surfaces.py'],
+                 'A hidden same-color repaint or an add-then-clear is a real edit and blocks the trial return.')
+        print(json.dumps({'edit_refusal': refusal}, sort_keys=True))
 
 
 if __name__ == '__main__':

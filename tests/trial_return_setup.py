@@ -75,9 +75,110 @@ def observe(benches):
             "before": before, "after": after}
 
 
+def post_status(benches, bench, path, body):
+    status, reply = benches.post(bench, path, body)
+    return status, reply
+
+
+def trial_return_cycle(benches):
+    """Return a trial mounting and reinstall the repaired piece on the freed slot."""
+    staged = stage_panel(benches, returnable=True)
+    release = staged["release"]
+    install = staged["installation"]
+    if not release["dispatch"]["returnable"]:
+        raise AssertionError("The trial dispatch did not record its returnable flag")
+    empty = post(benches, BETA, "/benches/beta/strokes",
+                 stroke_body(install["initial_version"], "trial-empty", x=1))
+    if empty["changed"]:
+        raise AssertionError("An empty clear must not count as a real modification")
+
+    # Beta returns while Alpha is stopped; the piece stays locked on Alpha.
+    benches.stop(ALPHA)
+    returned = post(benches, BETA, "/benches/beta/returns", {
+        "request_id": "trial-return", "dispatch_id": release["dispatch_id"],
+        "installation_id": install["installation_id"]})
+    receipt = returned["return_receipt"]
+    beta_gone, _ = post_status(benches, BETA, INSTALL_PATH, staged["installation_request"])
+    if beta_gone != 201:
+        raise AssertionError("A same-parameter installation retry should replay the first receipt")
+    lookup = benches.get(BETA, PIECE_PATH)
+    if lookup[0] != 404:
+        raise AssertionError("Beta must not see a returned tenancy's current piece")
+
+    # Accept the return on Alpha while Beta is stopped.
+    benches.start(ALPHA)
+    if get(benches, ALPHA, PIECE_PATH)["editable"]:
+        raise AssertionError("Alpha must stay stopped until the return is accepted")
+    benches.stop(BETA)
+    accepted = post(benches, ALPHA, "/dispatch-returns",
+                    {"request_id": "trial-accept", "return_receipt": receipt})
+    restored = get(benches, ALPHA, PIECE_PATH)
+    if not restored["editable"] or restored["version"] != accepted["version"]:
+        raise AssertionError("Accepting the return must restore a new editable working version")
+    repair = post(benches, ALPHA, "/benches/alpha/strokes",
+                  stroke_body(restored["version"], "trial-repair", x=1, color="yellow"))
+    renewed = post(benches, ALPHA, PROOF_PATH, {"version": repair["version"]})
+    ordinary = post(benches, ALPHA, "/dispatches", {
+        "request_id": "trial-resend", "piece_id": PIECE, "proof_id": renewed["proof_id"],
+        "destination_bench": BETA})
+    if ordinary["dispatch"]["returnable"]:
+        raise AssertionError("A resend after a return must be an ordinary dispatch")
+    benches.start(BETA)
+    remounted = post(benches, BETA, INSTALL_PATH, {
+        "request_id": "trial-remount", "slot": "wall-left", "dispatch": ordinary["dispatch"]})
+    if remounted["initial_version"] == install["initial_version"]:
+        raise AssertionError("A reinstall must not reuse the old tenancy's working version")
+    stale = benches.post(BETA, "/benches/beta/strokes", {
+        "request_id": "trial-stale", "piece_id": PIECE, "version": install["initial_version"],
+        "x": 0, "y": 1, "layer": "base", "action": "paint", "color": "blue"})
+    if stale[0] != 409:
+        raise AssertionError("The old tenancy version must not seed a fresh tenancy")
+    spent_return = benches.post(ALPHA, "/dispatch-returns",
+                                {"request_id": "trial-reuse", "return_receipt": receipt})
+    if spent_return[0] != 409:
+        raise AssertionError("A spent return receipt must not restore the new dispatch")
+    renumbered = dict(release["dispatch"])
+    renumbered["dispatch_id"] = f"{ALPHA}:" + "0" * 32
+    renumbered_status, _ = post_status(benches, BETA, INSTALL_PATH, {
+        "request_id": "trial-renumber", "slot": "wall-right", "dispatch": renumbered})
+    if renumbered_status != 409:
+        raise AssertionError("An old package renumbered onto a free slot must be refused")
+    return {"return": returned, "accepted": accepted, "restored_version": restored["version"],
+            "ordinary_dispatch": ordinary["dispatch_id"], "remount": remounted,
+            "old_version_rejected": stale[0], "spent_return_rejected": spent_return[0],
+            "renumbered_old_package_rejected": renumbered_status}
+
+
+def trial_edit_refusal(benches):
+    """A mounting that received any real edit cannot be returned."""
+    staged = stage_panel(benches, returnable=True)
+    release = staged["release"]
+    install = staged["installation"]
+    # Repaint the hidden bottom under the yellow top and add-then-clear another cell.
+    hidden = post(benches, BETA, "/benches/beta/strokes",
+                  stroke_body(install["initial_version"], "trial-hidden", color="blue"))
+    added = post(benches, BETA, "/benches/beta/strokes",
+                 stroke_body(hidden["version"], "trial-added", x=1, color="yellow"))
+    cleared = post(benches, BETA, "/benches/beta/strokes",
+                   stroke_body(added["version"], "trial-added-clear", x=1, color=None))
+    status, refusal = post_status(benches, BETA, "/benches/beta/returns", {
+        "request_id": "trial-refuse", "dispatch_id": release["dispatch_id"],
+        "installation_id": install["installation_id"]})
+    if status != 409 or refusal["error"] != "return_modified":
+        raise AssertionError("A really edited mounting must be refused a return")
+    if get(benches, BETA, PIECE_PATH)["version"] != cleared["version"]:
+        raise AssertionError("A refused return must leave the mounting intact")
+    return {"status": status, "error": refusal["error"]}
+
+
 def main():
     with DualBench() as benches:
-        print(json.dumps(observe(benches), ensure_ascii=False, sort_keys=True))
+        observed = observe(benches)
+    with DualBench() as benches:
+        observed["trial_return"] = trial_return_cycle(benches)
+    with DualBench() as benches:
+        observed["edit_refusal"] = trial_edit_refusal(benches)
+    print(json.dumps(observed, ensure_ascii=False, sort_keys=True))
 
 
 if __name__ == "__main__":
